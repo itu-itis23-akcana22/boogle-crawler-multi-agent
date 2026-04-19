@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Boogle Admin — Start crawls, monitor progress, and manage indexed data." />
+  <title>Boogle — Admin Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <a href="/" class="navbar-brand">B<span>oogle</span></a>
+  <div class="navbar-links">
+    <a href="/" id="nav-search">Search</a>
+    <a href="/admin" id="nav-admin">Admin</a>
+  </div>
+</nav>
+
+<!-- Main admin content -->
+<main class="admin-main">
+  <h1 class="page-title">Admin Dashboard</h1>
+
+  <!-- ======================================================
+       Start Crawl Card
+       ====================================================== -->
+  <div class="card" id="start-crawl-card">
+    <div class="card-header">
+      <h2 class="card-title">Start New Crawl</h2>
+    </div>
+
+    <form id="crawl-form" autocomplete="off" novalidate>
+      <div class="form-grid">
+        <div class="form-group" style="min-width: 280px">
+          <label for="input-url">Start URL</label>
+          <input
+            type="url"
+            id="input-url"
+            class="form-control"
+            placeholder="https://example.com"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="input-depth">Depth (1–10)</label>
+          <input
+            type="number"
+            id="input-depth"
+            class="form-control"
+            value="2"
+            min="1"
+            max="10"
+            style="width: 100px"
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="input-maxurls">Max URLs</label>
+          <input
+            type="number"
+            id="input-maxurls"
+            class="form-control"
+            placeholder="unlimited"
+            min="1"
+            style="width: 120px"
+          />
+        </div>
+      </div>
+
+      <div style="margin-top: 14px; display:flex; gap:10px; align-items:center;">
+        <button type="submit" class="btn btn-primary" id="btn-start-crawl">
+          ▶ Start Crawl
+        </button>
+        <span id="crawl-form-msg" style="font-size:0.85rem; color: var(--text-muted)"></span>
+      </div>
+    </form>
+  </div>
+
+  <!-- ======================================================
+       Live Status Card
+       ====================================================== -->
+  <div class="card" id="status-card">
+    <div class="card-header">
+      <h2 class="card-title">
+        <span class="pulse" id="status-pulse"></span>
+        Live Status
+      </h2>
+      <span style="font-size:0.8rem; color: var(--text-muted)" id="last-refresh-label">refreshing every 3s</span>
+    </div>
+
+    <!-- Stats row -->
+    <div class="stats-grid">
+      <div class="stat-item">
+        <div class="stat-value" id="stat-pages">—</div>
+        <div class="stat-label">Pages Indexed</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value" id="stat-crawlers">—</div>
+        <div class="stat-label">Active Crawlers</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value" id="stat-queue">—</div>
+        <div class="stat-label">Queue Depth</div>
+      </div>
+    </div>
+
+    <!-- Active jobs table -->
+    <h3 style="font-size:0.9rem; font-weight:600; margin-bottom:12px; color: var(--text-secondary)">Active Jobs</h3>
+    <div class="table-wrapper">
+      <table id="active-jobs-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Origin URL</th>
+            <th>Max Depth</th>
+            <th>Pages</th>
+            <th>Status</th>
+            <th>Action</th>
+          </tr>
+        </thead>
+        <tbody id="active-jobs-body">
+          <tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:24px">No active jobs</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ======================================================
+       Session History Card
+       ====================================================== -->
+  <div class="card" id="history-card">
+    <div class="card-header">
+      <h2 class="card-title">Session History</h2>
+    </div>
+    <div class="table-wrapper">
+      <table id="history-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Origin URL</th>
+            <th>Depth</th>
+            <th>Max URLs</th>
+            <th>Pages Crawled</th>
+            <th>Status</th>
+            <th>Created</th>
+          </tr>
+        </thead>
+        <tbody id="history-body">
+          <tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px">No sessions yet</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- ======================================================
+       Danger Zone Card
+       ====================================================== -->
+  <div class="card" id="danger-card" style="border-color: var(--danger); border-opacity:0.4">
+    <div class="card-header">
+      <h2 class="card-title" style="color: var(--danger)">⚠ Danger Zone</h2>
+    </div>
+    <p style="font-size:0.9rem; color:var(--text-muted); margin-bottom:16px">
+      Permanently deletes all indexed pages, queue items, session records, and inverted index files. This action cannot be undone.
+    </p>
+    <button class="btn btn-danger" id="btn-clear-all">🗑 Clear All Data</button>
+  </div>
+</main>
+
+<!-- ======================================================
+     Confirm Clear Dialog
+     ====================================================== -->
+<div class="modal-overlay" id="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <div class="modal">
+    <h3 id="modal-title">⚠ Delete Everything?</h3>
+    <p>
+      This will permanently wipe all indexed pages, the crawl queue, all inverted index files, and all session records.
+      All active crawlers will be stopped first.<br/><br/>
+      <strong>This cannot be undone.</strong>
+    </p>
+    <div class="modal-actions">
+      <button class="btn btn-secondary" id="modal-cancel">Cancel</button>
+      <button class="btn btn-danger" id="modal-confirm">Yes, Clear Everything</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+<script>
+/* =========================================================
+   Boogle Admin Dashboard — Vanilla JS
+   ========================================================= */
+
+let _refreshTimer = null;
+
+// ------------------------------------------------------------------
+// Start crawl form
+// ------------------------------------------------------------------
+document.getElementById('crawl-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url     = document.getElementById('input-url').value.trim();
+  const depth   = parseInt(document.getElementById('input-depth').value, 10) || 2;
+  const maxUrls = parseInt(document.getElementById('input-maxurls').value, 10) || null;
+  const msg     = document.getElementById('crawl-form-msg');
+  const btn     = document.getElementById('btn-start-crawl');
+
+  if (!url) {
+    msg.textContent = 'Please enter a URL.';
+    msg.style.color = 'var(--danger)';
+    return;
+  }
+
+  btn.disabled = true;
+  msg.textContent = 'Starting…';
+  msg.style.color = 'var(--text-muted)';
+
+  try {
+    const res = await fetch('/api/index', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url, depth, max_urls: maxUrls }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Unknown error');
+    msg.textContent = `✓ Session #${data.session_id} started.`;
+    msg.style.color = 'var(--success)';
+    document.getElementById('input-url').value = '';
+    refreshStatus();
+  } catch (err) {
+    msg.textContent = '✗ ' + err.message;
+    msg.style.color = 'var(--danger)';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// ------------------------------------------------------------------
+// Status auto-refresh (every 3 seconds)
+// ------------------------------------------------------------------
+async function refreshStatus() {
+  try {
+    const res  = await fetch('/api/status');
+    const data = await res.json();
+    renderStatus(data);
+  } catch (_) { /* ignore transient errors */ }
+}
+
+function renderStatus(data) {
+  document.getElementById('stat-pages').textContent    = (data.total_pages_indexed || 0).toLocaleString();
+  document.getElementById('stat-crawlers').textContent = data.active_crawlers || 0;
+  document.getElementById('stat-queue').textContent    = (data.queue_depth || 0).toLocaleString();
+
+  // Active jobs
+  const jobsBody = document.getElementById('active-jobs-body');
+  const jobs = data.jobs || [];
+  if (jobs.length === 0) {
+    jobsBody.innerHTML = '<tr><td colspan="6" style="text-align:center; color:var(--text-muted); padding:24px">No active jobs</td></tr>';
+  } else {
+    jobsBody.innerHTML = jobs.map(j => `
+      <tr>
+        <td>#${j.session_id}</td>
+        <td class="td-url" title="${escHtml(j.origin_url)}">${escHtml(j.origin_url)}</td>
+        <td>${j.max_depth}</td>
+        <td>${j.pages_crawled.toLocaleString()}</td>
+        <td>
+          ${j.running ? '<span class="badge badge-running">⬤ running</span>' : '<span class="badge badge-stopped">stopped</span>'}
+          ${j.throttling ? ' <span class="badge badge-throttle">⚡ throttling</span>' : ''}
+        </td>
+        <td>
+          <button class="btn btn-secondary btn-sm" id="stop-btn-${j.session_id}" onclick="stopSession(${j.session_id})">■ Stop</button>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  // Session history
+  const histBody = document.getElementById('history-body');
+  const sessions = data.sessions || [];
+  if (sessions.length === 0) {
+    histBody.innerHTML = '<tr><td colspan="7" style="text-align:center; color:var(--text-muted); padding:24px">No sessions yet</td></tr>';
+  } else {
+    histBody.innerHTML = sessions.map(s => `
+      <tr>
+        <td>#${s.id}</td>
+        <td class="td-url" title="${escHtml(s.origin_url)}">${escHtml(s.origin_url)}</td>
+        <td>${s.max_depth}</td>
+        <td>${s.max_urls || '∞'}</td>
+        <td>${(s.pages_crawled || 0).toLocaleString()}</td>
+        <td>${statusBadge(s.status)}</td>
+        <td style="font-size:0.8rem; color:var(--text-muted); white-space:nowrap">${escHtml(s.created_at || '')}</td>
+      </tr>
+    `).join('');
+  }
+}
+
+function statusBadge(status) {
+  const map = {
+    running: 'badge-running',
+    done:    'badge-done',
+    stopped: 'badge-stopped',
+    error:   'badge-error',
+  };
+  const cls = map[status] || 'badge-done';
+  return `<span class="badge ${cls}">${escHtml(status)}</span>`;
+}
+
+// ------------------------------------------------------------------
+// Stop a session
+// ------------------------------------------------------------------
+async function stopSession(sessionId) {
+  const btn = document.getElementById(`stop-btn-${sessionId}`);
+  if (btn) btn.disabled = true;
+
+  try {
+    const res = await fetch('/api/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ session_id: sessionId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Stop failed');
+    showToast(`Session #${sessionId} stopped.`, 'info');
+    refreshStatus();
+  } catch (err) {
+    showToast('Failed to stop: ' + err.message, 'error');
+    if (btn) btn.disabled = false;
+  }
+}
+
+// ------------------------------------------------------------------
+// Clear All — danger zone with confirmation modal
+// ------------------------------------------------------------------
+const modalOverlay = document.getElementById('modal-overlay');
+
+document.getElementById('btn-clear-all').addEventListener('click', () => {
+  modalOverlay.classList.add('open');
+});
+
+document.getElementById('modal-cancel').addEventListener('click', () => {
+  modalOverlay.classList.remove('open');
+});
+
+document.getElementById('modal-confirm').addEventListener('click', async () => {
+  modalOverlay.classList.remove('open');
+  const btn = document.getElementById('btn-clear-all');
+  btn.disabled = true;
+  btn.textContent = '⏳ Clearing…';
+
+  try {
+    const res = await fetch('/api/clear', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Clear failed');
+    showToast(data.message || 'All data cleared.', 'success');
+    refreshStatus();
+  } catch (err) {
+    showToast('Clear failed: ' + err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = '🗑 Clear All Data';
+  }
+});
+
+// Close modal on backdrop click
+modalOverlay.addEventListener('click', (e) => {
+  if (e.target === modalOverlay) modalOverlay.classList.remove('open');
+});
+
+// ------------------------------------------------------------------
+// Toast helper
+// ------------------------------------------------------------------
+function showToast(msg, type = 'info') {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 3200);
+}
+
+// ------------------------------------------------------------------
+// Utility
+// ------------------------------------------------------------------
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// ------------------------------------------------------------------
+// Bootstrap
+// ------------------------------------------------------------------
+refreshStatus();
+_refreshTimer = setInterval(refreshStatus, 3000);
+</script>
+</body>
+</html>

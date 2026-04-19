@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Boogle — the self-hosted web crawler and search engine. Search the pages you have indexed." />
+  <title>Boogle — Search</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+<!-- Navbar -->
+<nav class="navbar">
+  <a href="/" class="navbar-brand">B<span>oogle</span></a>
+  <div class="navbar-links">
+    <a href="/" id="nav-search">Search</a>
+    <a href="/admin" id="nav-admin">Admin</a>
+  </div>
+</nav>
+
+<!-- Hero / Search area -->
+<main>
+  <section class="hero" id="hero-section">
+    <h1 class="hero-logo">Boogle</h1>
+
+    <div class="search-wrapper" id="search-wrapper">
+      <input
+        type="search"
+        id="search-input"
+        class="search-box"
+        placeholder="Search indexed pages…"
+        autocomplete="off"
+        spellcheck="false"
+        aria-label="Search query"
+        aria-autocomplete="list"
+        aria-controls="autocomplete-list"
+      />
+      <span class="search-icon" aria-hidden="true">🔍</span>
+
+      <!-- Autocomplete dropdown -->
+      <div
+        id="autocomplete-list"
+        class="autocomplete-list"
+        role="listbox"
+        aria-label="Autocomplete suggestions"
+      ></div>
+    </div>
+
+    <div class="search-buttons">
+      <button class="btn btn-primary" id="btn-search">Search</button>
+      <button class="btn btn-secondary" id="btn-lucky">I'm Feeling Lucky</button>
+    </div>
+  </section>
+
+  <!-- Results area (hidden until a search is performed) -->
+  <section class="results-section" id="results-section" style="display:none">
+    <p class="results-header" id="results-header"></p>
+    <div id="results-list"></div>
+    <div class="pagination" id="pagination"></div>
+  </section>
+
+  <!-- Empty state -->
+  <div class="empty-state" id="empty-state" style="display:none">
+    <div class="empty-icon">🔍</div>
+    <p id="empty-message">No results found. Try crawling some pages first via the <a href="/admin">Admin</a> dashboard.</p>
+  </div>
+</main>
+
+<!-- Footer with live page counter -->
+<footer class="site-footer">
+  <span id="footer-count">0</span> pages indexed &nbsp;·&nbsp; Boogle
+</footer>
+
+<!-- Toast container -->
+<div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+<script>
+/* =========================================================
+   Boogle Search Page — Vanilla JS
+   ========================================================= */
+
+const PAGE_SIZE = 20;
+
+let _allResults  = [];
+let _currentPage = 1;
+let _acTimer     = null;
+let _acSelected  = -1;    // autocomplete keyboard selection index
+
+// ------------------------------------------------------------------
+// DOM refs
+// ------------------------------------------------------------------
+const searchInput    = document.getElementById('search-input');
+const autocompleteEl = document.getElementById('autocomplete-list');
+const resultsList    = document.getElementById('results-list');
+const resultsHeader  = document.getElementById('results-header');
+const resultsSection = document.getElementById('results-section');
+const emptyState     = document.getElementById('empty-state');
+const emptyMessage   = document.getElementById('empty-message');
+const heroSection    = document.getElementById('hero-section');
+const paginationEl   = document.getElementById('pagination');
+const footerCount    = document.getElementById('footer-count');
+
+// ------------------------------------------------------------------
+// Autocomplete
+// ------------------------------------------------------------------
+searchInput.addEventListener('input', () => {
+  clearTimeout(_acTimer);
+  const q = searchInput.value.trim();
+  if (q.length < 1) { closeAutocomplete(); return; }
+  _acTimer = setTimeout(() => fetchAutocomplete(q), 300);
+});
+
+searchInput.addEventListener('keydown', (e) => {
+  const items = autocompleteEl.querySelectorAll('.autocomplete-item');
+  if (!autocompleteEl.classList.contains('open') || items.length === 0) {
+    if (e.key === 'Enter') doSearch();
+    return;
+  }
+  if (e.key === 'ArrowDown') {
+    e.preventDefault();
+    _acSelected = Math.min(_acSelected + 1, items.length - 1);
+    updateACSelection(items);
+  } else if (e.key === 'ArrowUp') {
+    e.preventDefault();
+    _acSelected = Math.max(_acSelected - 1, -1);
+    updateACSelection(items);
+  } else if (e.key === 'Enter') {
+    e.preventDefault();
+    if (_acSelected >= 0 && items[_acSelected]) {
+      searchInput.value = items[_acSelected].dataset.word;
+      closeAutocomplete();
+    }
+    doSearch();
+  } else if (e.key === 'Escape') {
+    closeAutocomplete();
+  }
+});
+
+// Close autocomplete when clicking outside
+document.addEventListener('click', (e) => {
+  if (!document.getElementById('search-wrapper').contains(e.target)) {
+    closeAutocomplete();
+  }
+});
+
+async function fetchAutocomplete(prefix) {
+  try {
+    const res = await fetch(`/api/autocomplete?q=${encodeURIComponent(prefix)}`);
+    if (!res.ok) return;
+    const data = await res.json();
+    renderAutocomplete(data.suggestions || []);
+  } catch (_) { /* network error */ }
+}
+
+function renderAutocomplete(words) {
+  _acSelected = -1;
+  if (words.length === 0) { closeAutocomplete(); return; }
+  autocompleteEl.innerHTML = words.map(w =>
+    `<div class="autocomplete-item" role="option" data-word="${escHtml(w)}">${escHtml(w)}</div>`
+  ).join('');
+  autocompleteEl.querySelectorAll('.autocomplete-item').forEach(el => {
+    el.addEventListener('click', () => {
+      searchInput.value = el.dataset.word;
+      closeAutocomplete();
+      doSearch();
+    });
+  });
+  autocompleteEl.classList.add('open');
+}
+
+function updateACSelection(items) {
+  items.forEach((el, i) => el.classList.toggle('selected', i === _acSelected));
+  if (_acSelected >= 0) searchInput.value = items[_acSelected].dataset.word;
+}
+
+function closeAutocomplete() {
+  autocompleteEl.classList.remove('open');
+  autocompleteEl.innerHTML = '';
+  _acSelected = -1;
+}
+
+// ------------------------------------------------------------------
+// Search
+// ------------------------------------------------------------------
+document.getElementById('btn-search').addEventListener('click', doSearch);
+
+async function doSearch() {
+  const q = searchInput.value.trim();
+  closeAutocomplete();
+  if (!q) return;
+
+  // Collapse hero on first search
+  heroSection.style.paddingTop = '32px';
+  heroSection.style.paddingBottom = '20px';
+
+  try {
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    if (!res.ok) throw new Error('Search failed');
+    const data = await res.json();
+    _allResults  = data.results || [];
+    _currentPage = 1;
+    renderResultsPage();
+  } catch (err) {
+    showToast('Search request failed: ' + err.message, 'error');
+  }
+}
+
+function renderResultsPage() {
+  const total  = _allResults.length;
+  const start  = (_currentPage - 1) * PAGE_SIZE;
+  const end    = Math.min(start + PAGE_SIZE, total);
+  const page   = _allResults.slice(start, end);
+
+  if (total === 0) {
+    resultsSection.style.display = 'none';
+    emptyState.style.display = 'block';
+    emptyMessage.innerHTML = `No results found for <strong>"${escHtml(searchInput.value.trim())}"</strong>. Try crawling some pages via <a href="/admin">Admin</a>.`;
+    return;
+  }
+
+  emptyState.style.display = 'none';
+  resultsSection.style.display = 'block';
+  resultsHeader.textContent = `About ${total} result${total !== 1 ? 's' : ''} (page ${_currentPage} of ${Math.ceil(total / PAGE_SIZE)})`;
+
+  resultsList.innerHTML = page.map(r => `
+    <article class="result-card">
+      <div class="result-title">
+        <a href="${escHtml(r.url)}" target="_blank" rel="noopener">${escHtml(r.title || r.url)}</a>
+      </div>
+      <div class="result-url">${escHtml(r.url)}</div>
+      <div class="result-meta">
+        <span class="result-origin" title="${escHtml(r.origin_url)}">via ${escHtml(r.origin_url)}</span>
+        <span class="badge badge-depth">depth ${r.depth}</span>
+        <span class="badge badge-score">score ${r.relevance_score}</span>
+      </div>
+    </article>
+  `).join('');
+
+  // Pagination
+  const totalPages = Math.ceil(total / PAGE_SIZE);
+  paginationEl.innerHTML = '';
+  if (totalPages > 1) {
+    if (_currentPage > 1) {
+      const prev = mkBtn('← Previous', 'btn btn-secondary btn-sm', () => { _currentPage--; renderResultsPage(); });
+      paginationEl.appendChild(prev);
+    }
+    const info = document.createElement('span');
+    info.style.fontSize = '0.85rem';
+    info.style.color = 'var(--text-muted)';
+    info.textContent = `${_currentPage} / ${totalPages}`;
+    paginationEl.appendChild(info);
+    if (_currentPage < totalPages) {
+      const next = mkBtn('Next →', 'btn btn-secondary btn-sm', () => { _currentPage++; renderResultsPage(); });
+      paginationEl.appendChild(next);
+    }
+  }
+
+  resultsList.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function mkBtn(text, cls, onClick) {
+  const b = document.createElement('button');
+  b.textContent = text;
+  b.className = cls;
+  b.addEventListener('click', onClick);
+  return b;
+}
+
+// ------------------------------------------------------------------
+// I'm Feeling Lucky
+// ------------------------------------------------------------------
+document.getElementById('btn-lucky').addEventListener('click', async () => {
+  try {
+    const res = await fetch('/api/random-word');
+    const data = await res.json();
+    if (data.word) {
+      searchInput.value = data.word;
+      doSearch();
+    } else {
+      showToast('No indexed words yet. Start a crawl first!', 'info');
+    }
+  } catch (_) {
+    showToast('Could not fetch a random word.', 'error');
+  }
+});
+
+// ------------------------------------------------------------------
+// Footer live counter (polls /api/status every 5s)
+// ------------------------------------------------------------------
+async function updateFooterCount() {
+  try {
+    const res = await fetch('/api/status');
+    const data = await res.json();
+    footerCount.textContent = (data.total_pages_indexed || 0).toLocaleString();
+  } catch (_) { /* ignore */ }
+}
+
+updateFooterCount();
+setInterval(updateFooterCount, 5000);
+
+// ------------------------------------------------------------------
+// Toast notifications
+// ------------------------------------------------------------------
+function showToast(msg, type = 'info') {
+  const container = document.getElementById('toast-container');
+  const toast = document.createElement('div');
+  toast.className = `toast ${type}`;
+  toast.textContent = msg;
+  container.appendChild(toast);
+  setTimeout(() => toast.remove(), 3200);
+}
+
+// ------------------------------------------------------------------
+// Utility
+// ------------------------------------------------------------------
+function escHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+</script>
+</body>
+</html>
